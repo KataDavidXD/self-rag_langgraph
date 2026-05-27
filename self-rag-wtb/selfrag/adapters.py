@@ -291,7 +291,20 @@ class SelfRAGReranking:
     def rerank(
         self, query: str, results: list[RetrievalResult], top_k: int = 10
     ) -> list[RetrievalResult]:
-        if self.model is None or not results or not self.rel_tokens:
+        if self.model is None:
+            raise RuntimeError(
+                "SelfRAGReranking.rerank called with model=None. "
+                "Passing through the input list silently would make a broken "
+                "SelfRAG indistinguishable from a working one. Construct the "
+                "reranker via build_selfrag_components() instead."
+            )
+        if not self.rel_tokens:
+            raise RuntimeError(
+                "SelfRAGReranking.rerank called with empty rel_tokens. "
+                "The reranker requires SelfRAG special-token IDs (see "
+                "selfrag.constants.load_special_tokens)."
+            )
+        if not results:
             return results[:top_k]
 
         from selfrag.constants import PROMPT_DICT
@@ -322,6 +335,8 @@ class SelfRAGReranking:
             gen_text = _postprocess(pred.outputs[0].text)
             scored.append((p_idx, score, gen_text))
 
+        from rag_contracts.component_registry import METADATA_SELFRAG_PRED
+
         scored.sort(key=lambda x: x[1], reverse=True)
         reranked = []
         for p_idx, score, gen_text in scored[:top_k]:
@@ -335,7 +350,7 @@ class SelfRAGReranking:
                     metadata={
                         **r.metadata,
                         "selfrag_score": score,
-                        "_selfrag_pred": {
+                        METADATA_SELFRAG_PRED: {
                             "text": gen_text,
                             "score": score,
                         },
@@ -373,10 +388,12 @@ class SelfRAGGeneration:
         self, context: list[RetrievalResult],
     ) -> Optional[GenerationResult]:
         """Return a result built from cached reranking predictions if available."""
+        from rag_contracts.component_registry import METADATA_SELFRAG_PRED
+
         cached = [
-            (i, r.metadata["_selfrag_pred"])
+            (i, r.metadata[METADATA_SELFRAG_PRED])
             for i, r in enumerate(context)
-            if isinstance(r.metadata.get("_selfrag_pred"), dict)
+            if isinstance(r.metadata.get(METADATA_SELFRAG_PRED), dict)
         ]
         if not cached:
             return None
@@ -385,6 +402,8 @@ class SelfRAGGeneration:
         best_text = best_pred.get("text", "")
         if best_text and best_text[0] in ("#", ":"):
             best_text = best_text[1:]
+        if not best_text.strip():
+            return None
 
         citations = [context[best_idx].source_id] if context else []
         return GenerationResult(
@@ -410,7 +429,12 @@ class SelfRAGGeneration:
                 return cached_result
 
         if self.model is None:
-            return GenerationResult(output="", citations=[])
+            raise RuntimeError(
+                "SelfRAGGeneration.generate called with model=None. "
+                "Returning an empty GenerationResult silently would produce "
+                "F1=0 indistinguishable from a real failure. Construct the "
+                "generator via build_selfrag_components() instead."
+            )
 
         from selfrag.constants import PROMPT_DICT
         from vllm import SamplingParams
