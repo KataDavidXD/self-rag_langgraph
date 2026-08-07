@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from rag_contracts import IdentityReranking, Reranking
+from ragspace.adapters.common import IdentityReranking
+from ragspace.components import Reranking
 
 
 def build_node(reranking: Reranking | None = None):

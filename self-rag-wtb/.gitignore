@@ -6,6 +6,11 @@ dist/
 wheels/
 *.egg-info
 
+# Local WTB runtime state
+data/*.db
+data/*.db-wal
+data/*.db-shm
+
 # Virtual environments
 .venv
 .env

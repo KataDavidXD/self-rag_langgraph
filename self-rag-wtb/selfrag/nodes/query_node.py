@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from rag_contracts import IdentityQuery, Query, QueryContext
+from ragspace.adapters.common import IdentityQuery
+from ragspace.components import Query, QueryContext
 
 
 def build_node(query: Query | None = None):

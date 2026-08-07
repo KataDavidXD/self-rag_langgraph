@@ -1,4 +1,4 @@
-"""Adapters between Self-RAG internals and canonical rag_contracts.
+"""Adapters between Self-RAG internals and canonical RAGSpace components.
 
 Forward direction: wrap Self-RAG components to satisfy canonical protocols.
 Reverse direction: wrap canonical protocols for use inside Self-RAG's graph.
@@ -8,20 +8,19 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, Optional
 
 import numpy as np
 
-from rag_contracts import (
+from ragspace.components import (
     Chunk,
     Document,
     GenerationResult,
     QueryContext,
     RetrievalResult,
 )
-
 from selfrag.constants import control_tokens
-
+from selfrag.metadata import METADATA_SELFRAG_PRED
 
 # =============================================================================
 # Conversion helpers
@@ -150,7 +149,7 @@ def compute_selfrag_score(
 
 @dataclass
 class SelfRAGChunking:
-    """``rag_contracts.Chunking`` wrapping Self-RAG's MD5-based single-passage chunking.
+    """RAGSpace ``Chunking`` adapter for MD5-based single-passage chunking.
 
     Optionally persists to a ``DocStore`` for later retrieval.
     """
@@ -178,9 +177,23 @@ class SelfRAGChunking:
         return chunks
 
 
+@dataclass(frozen=True)
+class SelfRAGQuery:
+    """Self-RAG's native identity query stage for the modular five-slot flow.
+
+    The original Self-RAG graph consumes the question verbatim before its
+    retrieval decision.  Making that behavior an explicit adapter prevents the
+    modular graph from silently attributing this stage to a generic fallback.
+    """
+
+    def process(self, query: str, context: QueryContext) -> list[str]:
+        del context
+        return [query]
+
+
 @dataclass
 class SelfRAGEmbedding:
-    """``rag_contracts.Embedding`` wrapping Contriever mean-pool encoding.
+    """RAGSpace ``Embedding`` adapter for Contriever mean-pool encoding.
 
     Optionally persists to a ``VectorStore``.
     """
@@ -215,14 +228,21 @@ class SelfRAGEmbedding:
 
 @dataclass
 class SelfRAGRetrieval:
-    """``rag_contracts.Retrieval`` wrapping Contriever encode + VectorStore cosine search."""
+    """RAGSpace ``Retrieval`` adapter for Contriever and vector search."""
 
     doc_store: Any = None
     vector_store: Any = None
     retriever_tokenizer: Any = None
     retriever_model: Any = None
+    query_encoder: Optional[Callable[[str], Any]] = None
 
     def _encode_query(self, text: str) -> np.ndarray:
+        if self.query_encoder is not None:
+            encoded = np.asarray(self.query_encoder(text), dtype=float)
+            if encoded.ndim != 1 or encoded.size == 0:
+                raise ValueError("SelfRAG query_encoder must return a non-empty 1-D vector")
+            return encoded
+
         import torch
 
         inputs = self.retriever_tokenizer(
@@ -240,9 +260,9 @@ class SelfRAGRetrieval:
         self, queries: list[str], top_k: int = 10
     ) -> list[RetrievalResult]:
         if (
-            self.retriever_model is None
-            or self.vector_store is None
+            self.vector_store is None
             or self.doc_store is None
+            or (self.query_encoder is None and self.retriever_model is None)
         ):
             return []
 
@@ -267,7 +287,7 @@ class SelfRAGRetrieval:
 
 @dataclass
 class SelfRAGReranking:
-    """``rag_contracts.Reranking`` using Self-RAG's evidence-generation scoring.
+    """RAGSpace ``Reranking`` adapter using Self-RAG evidence scoring.
 
     Generates per-passage answers internally to compute relevance, grounding,
     and utility scores, then returns passages reordered by those scores.
@@ -307,8 +327,9 @@ class SelfRAGReranking:
         if not results:
             return results[:top_k]
 
-        from selfrag.constants import PROMPT_DICT
         from vllm import SamplingParams
+
+        from selfrag.constants import PROMPT_DICT
 
         prompt = PROMPT_DICT["prompt_no_input"].format_map({"instruction": query})
         passages = [retrieval_result_to_passage(r) for r in results]
@@ -335,8 +356,6 @@ class SelfRAGReranking:
             gen_text = _postprocess(pred.outputs[0].text)
             scored.append((p_idx, score, gen_text))
 
-        from rag_contracts.component_registry import METADATA_SELFRAG_PRED
-
         scored.sort(key=lambda x: x[1], reverse=True)
         reranked = []
         for p_idx, score, gen_text in scored[:top_k]:
@@ -362,7 +381,7 @@ class SelfRAGReranking:
 
 @dataclass
 class SelfRAGGeneration:
-    """``rag_contracts.Generation`` wrapping evidence_generation + aggregate.
+    """RAGSpace ``Generation`` adapter wrapping evidence generation + aggregate.
 
     For each context passage the model generates a candidate answer and scores
     it using Self-RAG's logprob-based relevance/grounding/utility signals.
@@ -388,8 +407,6 @@ class SelfRAGGeneration:
         self, context: list[RetrievalResult],
     ) -> Optional[GenerationResult]:
         """Return a result built from cached reranking predictions if available."""
-        from rag_contracts.component_registry import METADATA_SELFRAG_PRED
-
         cached = [
             (i, r.metadata[METADATA_SELFRAG_PRED])
             for i, r in enumerate(context)
@@ -436,8 +453,9 @@ class SelfRAGGeneration:
                 "generator via build_selfrag_components() instead."
             )
 
-        from selfrag.constants import PROMPT_DICT
         from vllm import SamplingParams
+
+        from selfrag.constants import PROMPT_DICT
 
         prompt = PROMPT_DICT["prompt_no_input"].format_map({"instruction": query})
         passages = [retrieval_result_to_passage(r) for r in context]
@@ -499,7 +517,7 @@ class SelfRAGGeneration:
 
 @dataclass
 class CanonicalToSelfRAGRetrieval:
-    """Wraps a ``rag_contracts.Retrieval`` to produce Self-RAG's
+    """Wrap a RAGSpace ``Retrieval`` component to produce Self-RAG's
     ``retrieved_passages`` format (``list[dict]`` with *title* and *text* keys).
 
     Drop this into ``build_retrieval_node`` as a replacement for VectorStore
@@ -528,7 +546,7 @@ class CanonicalToSelfRAGRetrieval:
 
 @dataclass
 class CanonicalToSelfRAGGeneration:
-    """Wraps a ``rag_contracts.Generation`` so it can be used inside the
+    """Wrap a RAGSpace ``Generation`` component for use inside the
     original Self-RAG graph in place of evidence_generation + aggregate.
 
     The node takes ``retrieved_passages`` from state, converts them to

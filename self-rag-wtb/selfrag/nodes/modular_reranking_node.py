@@ -1,8 +1,10 @@
-"""Modular reranking node: accepts a canonical ``rag_contracts.Reranking`` via DI."""
+"""Modular reranking node accepting a RAGSpace ``Reranking`` via DI."""
 
 from __future__ import annotations
 
-from rag_contracts import IdentityReranking, Reranking
+from ragspace.adapters.common import IdentityReranking
+from ragspace.components import Reranking
+from selfrag.metadata import append_component_trace
 
 
 def build_node(reranking: Reranking | None = None):
@@ -13,6 +15,11 @@ def build_node(reranking: Reranking | None = None):
         query = state.get("query", state.get("question", ""))
         results = state.get("retrieval_results", [])
         reranked = _reranking.rerank(query, results, top_k=10)
-        return {"retrieval_results": reranked}
+        return {
+            "retrieval_results": reranked,
+            "component_trace": append_component_trace(
+                state, stage="reranking", component=_reranking
+            ),
+        }
 
     return node

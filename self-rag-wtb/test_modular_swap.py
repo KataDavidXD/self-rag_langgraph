@@ -5,11 +5,14 @@ Uses mock implementations to avoid heavy dependencies (vLLM, Contriever,
 HuggingFace datasets, web APIs).
 """
 
+# ruff: noqa: E402 -- runtime stubs and local paths must precede child imports.
+
 import asyncio
-import sys
 import os
+import sys
 import types
 from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
 from unittest.mock import MagicMock
 
 # ── Inject fake vllm so selfrag.nodes can import SamplingParams ──────────────
@@ -37,20 +40,24 @@ if "torch" not in sys.modules:
 sys.path.insert(0, os.path.dirname(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from rag_contracts import (
+from ragspace.components import (
     Chunking,
     Document,
-    Embedding,
     Generation,
     GenerationResult,
-    IdentityQuery,
-    IdentityReranking,
     Query,
     QueryContext,
     Reranking,
     Retrieval,
     RetrievalResult,
 )
+
+
+@runtime_checkable
+class Embedding(Protocol):
+    """Child-local compatibility protocol; embedding is an offline concern."""
+
+    def embed(self, texts: list[str]) -> list[list[float]]: ...
 
 from selfrag.adapters import (
     CanonicalToSelfRAGGeneration,
@@ -233,7 +240,7 @@ def _run_longrag_pipeline(
 
 
 def test_selfrag_chunking_protocol():
-    """SelfRAGChunking satisfies rag_contracts.Chunking."""
+    """SelfRAGChunking satisfies the current RAGSpace Chunking contract."""
     chunker = SelfRAGChunking()
     assert isinstance(chunker, Chunking), "SelfRAGChunking must satisfy Chunking"
     docs = [
@@ -247,21 +254,21 @@ def test_selfrag_chunking_protocol():
 
 
 def test_selfrag_generation_protocol():
-    """MockSelfRAGGeneration satisfies rag_contracts.Generation."""
+    """MockSelfRAGGeneration satisfies the current Generation contract."""
     gen = MockSelfRAGGeneration()
     assert isinstance(gen, Generation), "Mock must satisfy Generation"
     print("[PASS] MockSelfRAGGeneration satisfies Generation protocol")
 
 
 def test_selfrag_retrieval_protocol():
-    """MockSelfRAGRetrieval satisfies rag_contracts.Retrieval."""
+    """MockSelfRAGRetrieval satisfies the current Retrieval contract."""
     ret = MockSelfRAGRetrieval()
     assert isinstance(ret, Retrieval), "Mock must satisfy Retrieval"
     print("[PASS] MockSelfRAGRetrieval satisfies Retrieval protocol")
 
 
 def test_selfrag_reranking_protocol():
-    """MockSelfRAGReranking satisfies rag_contracts.Reranking."""
+    """MockSelfRAGReranking satisfies the current Reranking contract."""
     rr = MockSelfRAGReranking()
     assert isinstance(rr, Reranking), "Mock must satisfy Reranking"
     print("[PASS] MockSelfRAGReranking satisfies Reranking protocol")
@@ -273,13 +280,13 @@ def test_selfrag_reranking_protocol():
 
 
 def test_actual_selfrag_chunking_protocol():
-    """Actual SelfRAGChunking satisfies rag_contracts.Chunking."""
+    """Actual SelfRAGChunking satisfies the current Chunking contract."""
     assert isinstance(SelfRAGChunking(), Chunking)
     print("[PASS] SelfRAGChunking (actual) satisfies Chunking")
 
 
 def test_actual_selfrag_embedding_protocol():
-    """Actual SelfRAGEmbedding satisfies rag_contracts.Embedding."""
+    """Actual SelfRAGEmbedding satisfies the child-local offline protocol."""
     adapter = SelfRAGEmbedding()
     assert isinstance(adapter, Embedding)
     vecs = adapter.embed(["hello"])
@@ -288,7 +295,7 @@ def test_actual_selfrag_embedding_protocol():
 
 
 def test_actual_selfrag_retrieval_protocol():
-    """Actual SelfRAGRetrieval satisfies rag_contracts.Retrieval."""
+    """Actual SelfRAGRetrieval satisfies the current Retrieval contract."""
     adapter = SelfRAGRetrieval()
     assert isinstance(adapter, Retrieval)
     results = adapter.retrieve(["hello"])
@@ -297,22 +304,30 @@ def test_actual_selfrag_retrieval_protocol():
 
 
 def test_actual_selfrag_reranking_protocol():
-    """Actual SelfRAGReranking satisfies rag_contracts.Reranking."""
+    """Actual SelfRAGReranking conforms and fails closed without a model."""
     adapter = SelfRAGReranking()
     assert isinstance(adapter, Reranking)
     dummy = [RetrievalResult(source_id="x", content="y", score=1.0)]
-    reranked = adapter.rerank("q", dummy)
-    assert len(reranked) == 1, "Should passthrough when no model is set"
-    print("[PASS] SelfRAGReranking (actual) satisfies Reranking")
+    try:
+        adapter.rerank("q", dummy)
+    except RuntimeError as error:
+        assert "model=None" in str(error)
+    else:
+        raise AssertionError("SelfRAGReranking must fail closed without a model")
+    print("[PASS] SelfRAGReranking conforms and fails closed")
 
 
 def test_actual_selfrag_generation_protocol():
-    """Actual SelfRAGGeneration satisfies rag_contracts.Generation."""
+    """Actual SelfRAGGeneration conforms and fails closed without a model."""
     adapter = SelfRAGGeneration()
     assert isinstance(adapter, Generation)
-    result = adapter.generate("q", [])
-    assert result.output == "", "Should return empty when no model is set"
-    print("[PASS] SelfRAGGeneration (actual) satisfies Generation")
+    try:
+        adapter.generate("q", [])
+    except RuntimeError as error:
+        assert "model=None" in str(error)
+    else:
+        raise AssertionError("SelfRAGGeneration must fail closed without a model")
+    print("[PASS] SelfRAGGeneration conforms and fails closed")
 
 
 # =============================================================================

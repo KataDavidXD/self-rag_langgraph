@@ -90,3 +90,28 @@ graph = build_query_graph(
 )
 result = graph.invoke({"question": "Who wrote Hamlet?", "evidences": [...]})
 ```
+
+## Simplified five-slot and swap gate
+
+`selfrag.modular_pipeline.run_selfrag_five_slot` executes the actual simplified
+child adapters in one auditable chain:
+
+```text
+SelfRAGChunking -> SelfRAGQuery -> SelfRAGRetrieval
+    -> SelfRAGReranking -> SelfRAGGeneration
+```
+
+The returned state includes per-slot component provenance. Tests use explicit
+deterministic model/store/query-encoder resources, so they execute the real
+adapter classes without requiring vLLM or Contriever weights; they are not a
+heavyweight model-quality reproduction. The WTB standalone runner uses a
+temporary data directory and returns a non-zero process code on any failure.
+Run the following gate from the parent OminiRAG checkout, whose environment
+provides the shared `ragspace` contracts:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover `
+  -s self-rag_langgraph\self-rag-wtb\tests -p "test_*.py" -v
+.\.venv\Scripts\python.exe `
+  self-rag_langgraph\self-rag-wtb\test_wtb_integration.py
+```

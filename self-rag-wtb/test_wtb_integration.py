@@ -8,11 +8,15 @@ Uses mock vLLM model to avoid GPU dependency. Tests:
 5. Long-form query pipeline end-to-end
 6. Indexing pipeline end-to-end
 """
-import sys
+
+# ruff: noqa: E402 -- fake vLLM and the child path must be installed first.
+
 import os
+import sys
+import tempfile
 import types
-from unittest.mock import MagicMock
 from dataclasses import dataclass
+from unittest.mock import MagicMock
 
 # ── Inject a fake vllm module so selfrag.nodes can import SamplingParams ──
 fake_vllm = types.ModuleType("vllm")
@@ -37,9 +41,7 @@ if "torch" not in sys.modules:
 sys.path.insert(0, os.path.dirname(__file__))
 
 from selfrag.config import SelfRAGConfig
-from selfrag.state import QueryState, LongFormQueryState, IndexState
 from selfrag.constants import load_special_tokens
-
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Mock vLLM model
@@ -101,8 +103,8 @@ class MockTokenizer:
 
 def test_query_graph_uncompiled():
     """Graph builder returns uncompiled StateGraph (not CompiledGraph)."""
-    from selfrag.graph_query import build_query_graph
     from langgraph.graph import StateGraph
+    from selfrag.graph_query import build_query_graph
 
     model = MockModel()
     tokenizer = MockTokenizer()
@@ -120,8 +122,8 @@ def test_query_graph_uncompiled():
 
 def test_longform_graph_uncompiled():
     """Long-form graph builder returns uncompiled StateGraph."""
-    from selfrag.graph_query_longform import build_longform_query_graph
     from langgraph.graph import StateGraph
+    from selfrag.graph_query_longform import build_longform_query_graph
 
     model = MockModel()
     tokenizer = MockTokenizer()
@@ -139,8 +141,8 @@ def test_longform_graph_uncompiled():
 
 def test_query_graph_compiled_standalone():
     """Graph can be compiled standalone with checkpointer."""
-    from selfrag.graph_query import build_query_graph
     from langgraph.graph import StateGraph
+    from selfrag.graph_query import build_query_graph
 
     model = MockModel()
     tokenizer = MockTokenizer()
@@ -161,8 +163,8 @@ def test_query_graph_compiled_standalone():
 
 def test_query_pipeline_e2e():
     """Short-form query pipeline runs end-to-end with mock model."""
-    from selfrag.graph_query import build_query_graph
     from langgraph.checkpoint.memory import MemorySaver
+    from selfrag.graph_query import build_query_graph
 
     model = MockModel()
     tokenizer = MockTokenizer()
@@ -190,8 +192,8 @@ def test_query_pipeline_e2e():
 
 def test_longform_pipeline_e2e():
     """Long-form beam search pipeline runs end-to-end with mock model."""
-    from selfrag.graph_query_longform import build_longform_query_graph
     from langgraph.checkpoint.memory import MemorySaver
+    from selfrag.graph_query_longform import build_longform_query_graph
 
     model = MockModel()
     tokenizer = MockTokenizer()
@@ -220,10 +222,12 @@ def test_longform_pipeline_e2e():
 def test_wtb_register_and_compile():
     """WTB can register the project and compile the graph via StateAdapter."""
     from selfrag.graph_query import build_query_graph
-    from wtb.sdk.workflow_project import WorkflowProject
     from wtb.infrastructure.adapters.langgraph_state_adapter import (
-        LangGraphStateAdapter, LangGraphConfig, CheckpointerType,
+        CheckpointerType,
+        LangGraphConfig,
+        LangGraphStateAdapter,
     )
+    from wtb.sdk.workflow_project import WorkflowProject
 
     model = MockModel()
     tokenizer = MockTokenizer()
@@ -269,16 +273,24 @@ def test_wtb_full_execution():
     pname = f"selfrag_e2e_{uuid.uuid4().hex[:8]}"
     project = WorkflowProject(name=pname, graph_factory=graph_factory)
 
-    bench = WTBTestBench.create(mode="development")
-    bench.register_project(project)
-
-    result = bench.run(pname, initial_state={
-        "question": "Who wrote Hamlet?",
-        "evidences": [
-            {"title": "Shakespeare", "text": "William Shakespeare wrote Hamlet."},
-            {"title": "Literature", "text": "Hamlet is a famous play."},
-        ],
-    })
+    with tempfile.TemporaryDirectory(prefix="selfrag-wtb-e2e-") as data_dir:
+        bench = WTBTestBench.create(
+            mode="development",
+            data_dir=data_dir,
+            enable_file_tracking=False,
+            enable_ray=False,
+        )
+        try:
+            bench.register_project(project)
+            result = bench.run(pname, initial_state={
+                "question": "Who wrote Hamlet?",
+                "evidences": [
+                    {"title": "Shakespeare", "text": "William Shakespeare wrote Hamlet."},
+                    {"title": "Literature", "text": "Hamlet is a famous play."},
+                ],
+            })
+        finally:
+            bench.close()
 
     assert result is not None, "WTB run returned None"
     final_pred = result.state.workflow_variables.get("final_pred", "")
@@ -289,8 +301,8 @@ def test_wtb_full_execution():
 # Run all tests
 # ═══════════════════════════════════════════════════════════════════════════════
 
-if __name__ == "__main__":
-    tests = [
+def _default_tests():
+    return [
         test_query_graph_uncompiled,
         test_longform_graph_uncompiled,
         test_query_graph_compiled_standalone,
@@ -299,9 +311,15 @@ if __name__ == "__main__":
         test_wtb_register_and_compile,
         test_wtb_full_execution,
     ]
+
+
+def main(tests=None):
+    """Run the standalone checks and return a process-compatible exit code."""
+
+    selected_tests = list(_default_tests() if tests is None else tests)
     passed = 0
     failed = 0
-    for test in tests:
+    for test in selected_tests:
         try:
             test()
             passed += 1
@@ -312,8 +330,13 @@ if __name__ == "__main__":
             failed += 1
 
     print(f"\n{'='*60}")
-    print(f"Results: {passed} passed, {failed} failed, {len(tests)} total")
+    print(f"Results: {passed} passed, {failed} failed, {len(selected_tests)} total")
     if failed == 0:
         print("ALL TESTS PASSED")
     else:
         print("SOME TESTS FAILED")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

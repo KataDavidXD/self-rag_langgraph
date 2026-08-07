@@ -1,8 +1,10 @@
-"""Modular query-processing node: accepts a canonical ``rag_contracts.Query`` via DI."""
+"""Modular query-processing node accepting a RAGSpace ``Query`` via DI."""
 
 from __future__ import annotations
 
-from rag_contracts import IdentityQuery, Query, QueryContext
+from ragspace.adapters.common import IdentityQuery
+from ragspace.components import Query, QueryContext
+from selfrag.metadata import append_component_trace
 
 
 def build_node(query: Query | None = None):
@@ -13,6 +15,12 @@ def build_node(query: Query | None = None):
         raw_query = state.get("query", state.get("question", ""))
         context = QueryContext(topic=raw_query)
         expanded = _query.process(raw_query, context)
-        return {"expanded_queries": expanded, "query": raw_query}
+        return {
+            "expanded_queries": expanded,
+            "query": raw_query,
+            "component_trace": append_component_trace(
+                state, stage="query", component=_query
+            ),
+        }
 
     return node

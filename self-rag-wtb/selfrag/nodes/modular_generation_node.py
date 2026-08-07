@@ -1,8 +1,9 @@
-"""Modular generation node: accepts a canonical ``rag_contracts.Generation`` via DI."""
+"""Modular generation node accepting a RAGSpace ``Generation`` via DI."""
 
 from __future__ import annotations
 
-from rag_contracts import Generation
+from ragspace.components import Generation
+from selfrag.metadata import append_component_trace
 
 
 def build_node(generation: Generation):
@@ -15,6 +16,9 @@ def build_node(generation: Generation):
         return {
             "generation_result": result,
             "final_pred": result.output,
+            "component_trace": append_component_trace(
+                state, stage="generation", component=generation
+            ),
         }
 
     return node

@@ -9,18 +9,16 @@ Usage:
     bench.register_project(project)
     result = bench.run(project.name, initial_state={"question": "Who wrote Hamlet?"})
 """
-from functools import partial
 from typing import Optional
-
-from rag_contracts import Generation, Query, Reranking, Retrieval
 
 from selfrag.config import SelfRAGConfig
 from selfrag.constants import load_special_tokens
+from selfrag.graph_index import build_index_graph
 from selfrag.graph_query import build_query_graph
 from selfrag.graph_query_longform import build_longform_query_graph
-from selfrag.graph_index import build_index_graph
 from selfrag.modular_pipeline import build_selfrag_modular_state_graph
-from selfrag.store import DocStore, VectorStore
+
+from ragspace.components import Generation, Query, Reranking, Retrieval
 
 
 def create_selfrag_query_project(
@@ -136,16 +134,16 @@ def create_selfrag_modular_project(
 ):
     """Create a WTB WorkflowProject for the modular Self-RAG pipeline.
 
-    This pipeline uses canonical ``rag_contracts`` components injected via DI,
+    This pipeline uses canonical RAGSpace components injected via DI,
     enabling cross-project component swaps (e.g. LongRAG retrieval with
     Self-RAG generation).
 
     Args:
         name: Project name for WTB registration.
-        retrieval: Any ``rag_contracts.Retrieval`` implementation.
-        generation: Any ``rag_contracts.Generation`` implementation.
-        reranking: Optional ``rag_contracts.Reranking``.
-        query: Optional ``rag_contracts.Query``.
+        retrieval: Any RAGSpace ``Retrieval`` implementation.
+        generation: Any RAGSpace ``Generation`` implementation.
+        reranking: Optional RAGSpace ``Reranking``.
+        query: Optional RAGSpace ``Query``.
 
     Returns:
         WorkflowProject ready for bench.register_project().

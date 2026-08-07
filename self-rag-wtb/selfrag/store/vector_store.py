@@ -1,7 +1,7 @@
 """Vector store with cosine-similarity top-k retrieval."""
 import json
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 
@@ -69,7 +69,9 @@ class VectorStore:
             return []
         sims = (self._vecs @ query_vec) / (norms * q_norm + 1e-10)
         k = min(top_k, len(sims))
-        top_idx = np.argpartition(-sims, k)[:k]
+        if k <= 0:
+            return []
+        top_idx = np.argpartition(-sims, k - 1)[:k]
         top_idx = top_idx[np.argsort(-sims[top_idx])]
         return [(self._ids[i], float(sims[i])) for i in top_idx]
 
