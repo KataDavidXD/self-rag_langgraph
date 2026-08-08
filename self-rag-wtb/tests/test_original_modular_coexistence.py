@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 
 SELF_WTB_ROOT = Path(__file__).resolve().parents[1]
-OMINIRAG_ROOT = Path(__file__).resolve().parents[3]
-for path in (SELF_WTB_ROOT, OMINIRAG_ROOT / "src"):
+RAGSPACE_ROOT = Path(__file__).resolve().parents[3]
+for path in (SELF_WTB_ROOT, RAGSPACE_ROOT / "src"):
     value = str(path)
     if value not in sys.path:
         sys.path.insert(0, value)

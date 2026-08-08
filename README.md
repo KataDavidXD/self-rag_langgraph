@@ -106,7 +106,7 @@ deterministic model/store/query-encoder resources, so they execute the real
 adapter classes without requiring vLLM or Contriever weights; they are not a
 heavyweight model-quality reproduction. The WTB standalone runner uses a
 temporary data directory and returns a non-zero process code on any failure.
-Run the following gate from the parent OminiRAG checkout, whose environment
+Run the following gate from the parent RAGSpace checkout, whose environment
 provides the shared `ragspace` contracts:
 
 ```powershell

@@ -4,19 +4,19 @@ import ast
 import unittest
 from pathlib import Path
 
-OMINIRAG_ROOT = Path(__file__).resolve().parents[3]
+RAGSPACE_ROOT = Path(__file__).resolve().parents[3]
 
 
 def _active_files() -> list[Path]:
-    longrag = OMINIRAG_ROOT / "longRAG_example" / "longrag_langgraph"
+    longrag = RAGSPACE_ROOT / "longRAG_example" / "longrag_langgraph"
     selfrag = (
-        OMINIRAG_ROOT
+        RAGSPACE_ROOT
         / "self-rag_langgraph"
         / "self-rag-wtb"
         / "selfrag"
     )
     light_src = (
-        OMINIRAG_ROOT
+        RAGSPACE_ROOT
         / "A-Simplified-Core-Workflow-for-Enhancing-RAG"
         / "lightrag_core_simplified"
         / "src"
@@ -24,7 +24,7 @@ def _active_files() -> list[Path]:
     files = list(longrag.rglob("*.py"))
     files.extend(selfrag.rglob("*.py"))
     files.append(
-        OMINIRAG_ROOT
+        RAGSPACE_ROOT
         / "self-rag_langgraph"
         / "self-rag-wtb"
         / "wtb_integration.py"
@@ -47,7 +47,7 @@ class TestActiveRuntimeImports(unittest.TestCase):
                     continue
                 for module in modules:
                     if module == "rag_contracts" or module.startswith("rag_contracts."):
-                        relative = path.relative_to(OMINIRAG_ROOT)
+                        relative = path.relative_to(RAGSPACE_ROOT)
                         offenders.append(f"{relative}:{node.lineno} -> {module}")
 
         self.assertEqual(offenders, [], "\n".join(offenders))
